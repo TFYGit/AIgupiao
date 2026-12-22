@@ -1435,12 +1435,30 @@ def show_zt_dt_trend(zt_today: int, dt_today: int):
         legend=dict(orientation="h", y=1.08),
     )
     fig.update_layout(**shared_layout, title="近35个交易日涨停 / 跌停家数", barmode="overlay")
+    # 保留全部历史点，通过横轴窗口浏览，避免把35天的柱子挤在一起。
+    fig.update_layout(
+        dragmode="pan",
+        height=420,
+        margin=dict(b=100),
+        uirevision="zt-dt-history",
+    )
+    fig.update_xaxes(
+        range=[-0.6, min(15, len(df)) - 0.4],
+        rangeslider=dict(
+            visible=True,
+            range=[-0.6, len(df) - 0.4],
+            thickness=0.14,
+        ),
+    )
+    fig.update_yaxes(fixedrange=True)
     trend_fig.update_layout(**shared_layout, title="近35个交易日涨停趋势", showlegend=False)
     st.divider()
     st.subheader("近35个交易日涨停 / 跌停统计")
     st.caption(
         f"展示最近{len(df)}个有数据的交易日（最多35个），最新日期在左；"
-        "无数据日期不显示，下方曲线与柱形图日期一一对应。"
+        "无数据日期不显示。柱形图默认显示最近15个交易日，"
+        "可在图内左右拖动，或拖动底部时间滑块查看历史；拖动滑块两端可调整显示天数。"
+        "下方曲线保留完整日期。"
     )
     st.plotly_chart(fig, use_container_width=True)
     st.plotly_chart(trend_fig, use_container_width=True)
