@@ -1377,7 +1377,7 @@ def get_market_turnover(start_date: str, end_date: str) -> pd.DataFrame:
 
 
 def show_zt_dt_trend(zt_today: int, dt_today: int):
-    """以35个交易日为窗口，滑动浏览全部已保存历史。"""
+    """在图表内连续平移窗口，浏览全部已保存历史。"""
     history = load_zt_dt_history()
     current_date = now_bjt().date()
     today = current_date.strftime("%Y-%m-%d")
@@ -1402,21 +1402,10 @@ def show_zt_dt_trend(zt_today: int, dt_today: int):
     st.divider()
     st.subheader("涨停 / 跌停历史统计")
     total_days = len(df)
-    max_offset = max(0, total_days - 35)
-    offset = 0
-    if max_offset:
-        slider_key = "zt_dt_history_offset"
-        if slider_key in st.session_state:
-            st.session_state[slider_key] = min(max_offset, max(0, st.session_state[slider_key]))
-        offset = st.slider(
-            "左右滑动查看历史（左侧最新，向右查看更早日期）",
-            min_value=0, max_value=max_offset, step=1, key=slider_key,
-            help="每滑动一格向前移动一个交易日，所有下方图表同步切换日期，每屏最多35个交易日。",
-        )
-    df = df.iloc[offset:offset + 35].reset_index(drop=True)
     st.caption(
-        f"已保存{total_days}个交易日；当前显示 {df['date'].iloc[-1]} 至 {df['date'].iloc[0]}，"
-        f"共{len(df)}个交易日，最新日期在左。下方图表日期同步切换。"
+        f"已保存{total_days}个交易日（{df['date'].iloc[-1]} 至 {df['date'].iloc[0]}），"
+        "默认显示最近35个交易日，最新日期在左。按住图表左右拖动，"
+        "或拖动底部缩略图中的窗口，可连续查看更早日期；各图可独立滑动。"
     )
 
     df["date_label"] = df["date"].str[5:]   # 只显示 MM-DD
@@ -1449,13 +1438,16 @@ def show_zt_dt_trend(zt_today: int, dt_today: int):
         customdata=df["date"],
         hovertemplate="%{customdata}<br>涨停家数：%{y}<extra>涨停趋势</extra>",
     ))
-    # 各图固定相同的横轴、左右边距，让每个日期上下对齐。
+    # 全部历史点保留在浏览器中，拖动仅平移视窗，不触发页面重跑或分页。
     shared_layout = dict(
         xaxis=dict(tickmode="array", tickvals=positions, ticktext=df["date_label"],
-                   tickangle=-45, range=[-0.6, len(df) - 0.4]),
-        yaxis=dict(automargin=False),
-        height=360,
-        margin=dict(l=60, r=30, t=60, b=60, autoexpand=False),
+                   tickangle=-45, range=[-0.6, min(35, len(df)) - 0.4],
+                   rangeslider=dict(visible=True, range=[-0.6, len(df) - 0.4], thickness=0.12)),
+        yaxis=dict(automargin=False, fixedrange=True),
+        dragmode="pan",
+        uirevision="zt-dt-continuous-history",
+        height=420,
+        margin=dict(l=60, r=30, t=60, b=100, autoexpand=False),
         plot_bgcolor="rgba(0,0,0,0)",
         paper_bgcolor="rgba(0,0,0,0)",
         legend=dict(orientation="h", y=1.08),
