@@ -1453,6 +1453,13 @@ def show_zt_dt_trend(zt_today: int, dt_today: int):
         legend=dict(orientation="h", y=1.08),
     )
     fig.update_layout(**shared_layout, title="当前日期窗口 · 涨停 / 跌停家数", barmode="overlay")
+    # 标题使用容器顶部位置，图例贴近绘图区，避免二者在顶部重叠。
+    fig.update_layout(
+        title=dict(y=0.98, yanchor="top", x=0, xref="paper"),
+        legend=dict(orientation="h", x=0, xanchor="left", y=1.02, yanchor="bottom"),
+        margin=dict(t=105),
+        height=465,
+    )
     trend_fig.update_layout(**shared_layout, title="当前日期窗口 · 涨停趋势", showlegend=False)
     st.plotly_chart(fig, use_container_width=True)
     st.plotly_chart(trend_fig, use_container_width=True)
