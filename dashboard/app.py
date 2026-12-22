@@ -113,16 +113,22 @@ def load_lhb_history() -> pd.DataFrame:
 
 @st.cache_data(ttl=REFRESH_INTERVAL)
 def load_zt_dt_history() -> pd.DataFrame:
-    """从 Supabase 加载最近35个有数据的交易日涨停/跌停数"""
+    """分页加载全部已保存的涨跌停历史，供滑动窗口查看更早日期。"""
     try:
         sb = get_supabase()
-        rows = (sb.table("zt_dt_history")
+        rows = []
+        page_size = 500
+        while True:
+            page = (sb.table("zt_dt_history")
                   .select("date,zt_count,dt_count")
                   .lte("date", now_bjt().strftime("%Y-%m-%d"))
                   .or_("zt_count.gt.0,dt_count.gt.0")
                   .order("date", desc=True)
-                  .limit(35)
+                  .range(len(rows), len(rows) + page_size - 1)
                   .execute().data)
+            rows.extend(page)
+            if len(page) < page_size:
+                break
         if not rows:
             return pd.DataFrame(columns=["date", "zt_count", "dt_count"])
         df = pd.DataFrame(rows).sort_values("date").reset_index(drop=True)
@@ -1371,7 +1377,7 @@ def get_market_turnover(start_date: str, end_date: str) -> pd.DataFrame:
 
 
 def show_zt_dt_trend(zt_today: int, dt_today: int):
-    """展示最近35个有数据的交易日，最新日期在左"""
+    """以35个交易日为窗口，滑动浏览全部已保存历史。"""
     history = load_zt_dt_history()
     current_date = now_bjt().date()
     today = current_date.strftime("%Y-%m-%d")
@@ -1388,10 +1394,30 @@ def show_zt_dt_trend(zt_today: int, dt_today: int):
         df = pd.concat([history[history["date"] != today], today_row], ignore_index=True)
     df = df[(df["date"] <= today) & ((df["zt_count"] > 0) | (df["dt_count"] > 0))]
     df = (df.drop_duplicates("date", keep="last").sort_values("date", ascending=False)
-          .head(35).reset_index(drop=True))
+          .reset_index(drop=True))
     if df.empty:
         st.info("暂无涨跌停历史数据")
         return
+
+    st.divider()
+    st.subheader("涨停 / 跌停历史统计")
+    total_days = len(df)
+    max_offset = max(0, total_days - 35)
+    offset = 0
+    if max_offset:
+        slider_key = "zt_dt_history_offset"
+        if slider_key in st.session_state:
+            st.session_state[slider_key] = min(max_offset, max(0, st.session_state[slider_key]))
+        offset = st.slider(
+            "左右滑动查看历史（左侧最新，向右查看更早日期）",
+            min_value=0, max_value=max_offset, step=1, key=slider_key,
+            help="每滑动一格向前移动一个交易日，所有下方图表同步切换日期，每屏最多35个交易日。",
+        )
+    df = df.iloc[offset:offset + 35].reset_index(drop=True)
+    st.caption(
+        f"已保存{total_days}个交易日；当前显示 {df['date'].iloc[-1]} 至 {df['date'].iloc[0]}，"
+        f"共{len(df)}个交易日，最新日期在左。下方图表日期同步切换。"
+    )
 
     df["date_label"] = df["date"].str[5:]   # 只显示 MM-DD
     positions = list(range(len(df)))
@@ -1434,32 +1460,8 @@ def show_zt_dt_trend(zt_today: int, dt_today: int):
         paper_bgcolor="rgba(0,0,0,0)",
         legend=dict(orientation="h", y=1.08),
     )
-    fig.update_layout(**shared_layout, title="近35个交易日涨停 / 跌停家数", barmode="overlay")
-    # 保留全部历史点，通过横轴窗口浏览，避免把35天的柱子挤在一起。
-    fig.update_layout(
-        dragmode="pan",
-        height=420,
-        margin=dict(b=100),
-        uirevision="zt-dt-history",
-    )
-    fig.update_xaxes(
-        range=[-0.6, min(15, len(df)) - 0.4],
-        rangeslider=dict(
-            visible=True,
-            range=[-0.6, len(df) - 0.4],
-            thickness=0.14,
-        ),
-    )
-    fig.update_yaxes(fixedrange=True)
-    trend_fig.update_layout(**shared_layout, title="近35个交易日涨停趋势", showlegend=False)
-    st.divider()
-    st.subheader("近35个交易日涨停 / 跌停统计")
-    st.caption(
-        f"展示最近{len(df)}个有数据的交易日（最多35个），最新日期在左；"
-        "无数据日期不显示。柱形图默认显示最近15个交易日，"
-        "可在图内左右拖动，或拖动底部时间滑块查看历史；拖动滑块两端可调整显示天数。"
-        "下方曲线保留完整日期。"
-    )
+    fig.update_layout(**shared_layout, title="当前日期窗口 · 涨停 / 跌停家数", barmode="overlay")
+    trend_fig.update_layout(**shared_layout, title="当前日期窗口 · 涨停趋势", showlegend=False)
     st.plotly_chart(fig, use_container_width=True)
     st.plotly_chart(trend_fig, use_container_width=True)
 
@@ -1485,7 +1487,7 @@ def show_zt_dt_trend(zt_today: int, dt_today: int):
     except Exception as e:
         st.warning(f"沪深京成交额暂时获取失败：{str(e)[:120]}")
 
-    st.subheader("上证指数 · 近35个交易日")
+    st.subheader("上证指数 · 当前日期窗口")
     st.caption("东方财富上证指数（000001）每日收盘点位，盘中当天为最新点位；日期与上方图表一致，最新日期在左。")
     try:
         index_history = fetch_sh_index_history(df["date"].min(), today)
